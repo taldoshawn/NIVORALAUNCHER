@@ -261,6 +261,7 @@ mod remote_camera;
 mod remote_chat;
 mod remote_chunks;
 mod remote_legacy;
+mod remote_legacy17;
 mod remote_mob_data;
 mod remote_mob_particles;
 mod remote_mob_use;

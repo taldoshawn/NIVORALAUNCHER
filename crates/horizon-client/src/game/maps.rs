@@ -234,6 +234,34 @@ impl MapData {
         }
         true
     }
+    /// The three independent 1.7 map updates must not reset each other.
+    fn legacy17_update(&mut self, update: horizon_protocol::legacy17::presentation::MapUpdate) {
+        use horizon_protocol::legacy17::presentation::{self, MapUpdate};
+        match update {
+            MapUpdate::Scale(scale) => self.scale = scale,
+            MapUpdate::Column { x, y, colors } => {
+                for (row, color) in colors.into_iter().enumerate() {
+                    self.update_color(i32::from(x), i32::from(y) + row as i32, color);
+                }
+            }
+            MapUpdate::Icons(icons) => {
+                self.decorations = icons
+                    .into_iter()
+                    .filter_map(|icon| {
+                        Some(Decoration {
+                            sprite: decoration_sprite(presentation::map_icon_name(icon.kind)?)?,
+                            x: icon.x,
+                            y: icon.y,
+                            rot: icon.rotation,
+                            name: None,
+                            key: Key::Item,
+                        })
+                    })
+                    .collect();
+            }
+        }
+        self.dirty = false; // Remote map pixels are never saved as local world data.
+    }
     /// `tickCarriedBy`'s holder for `who`, added when new.
     fn holder(&mut self, who: u32) -> &mut Holder {
         let i = match self.holders.iter().position(|h| h.who == who) {
@@ -824,6 +852,22 @@ impl Game<'_> {
     }
     /// `ClientboundMapItemDataPacket.handle`: the server's colours and
     /// decorations for a map (one carried or framed on a server).
+    pub(super) fn legacy17_map(
+        &mut self,
+        id: i32,
+        update: horizon_protocol::legacy17::presentation::MapUpdate,
+    ) -> horizon_client::Result<()> {
+        if !self.maps.data.contains_key(&id) && self.maps.data.len() >= 256 {
+            return Err("1.7 map tracking budget exceeded".into());
+        }
+        let dimension = self.dimension_id();
+        self.maps
+            .data
+            .entry(id)
+            .or_insert_with(|| MapData::fresh(0., 0., 0, dimension))
+            .legacy17_update(update);
+        Ok(())
+    }
     pub(super) fn remote_map_item_data(
         &mut self,
         p: &horizon_protocol::packets::play::MapItemData,
@@ -1802,6 +1846,52 @@ impl Game<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy17_map_keeps_pixels_icons_and_scale_across_independent_updates() {
+        use horizon_protocol::legacy17::presentation::{MapIcon, MapUpdate};
+        let mut map = MapData::fresh(0., 0., 0, "minecraft:overworld");
+        map.texture_dirty = false;
+        map.legacy17_update(MapUpdate::Column {
+            x: 9,
+            y: 126,
+            colors: vec![8, 9],
+        });
+        map.legacy17_update(MapUpdate::Icons(vec![MapIcon {
+            kind: 3,
+            rotation: 4,
+            x: -128,
+            y: 127,
+        }]));
+        map.legacy17_update(MapUpdate::Scale(3));
+        map.legacy17_update(MapUpdate::Column {
+            x: 10,
+            y: 127,
+            colors: vec![12],
+        });
+        assert_eq!(
+            (
+                map.colors[9 + 126 * 128],
+                map.colors[9 + 127 * 128],
+                map.colors[10 + 127 * 128]
+            ),
+            (8, 9, 12)
+        );
+        assert_eq!(map.colors.iter().filter(|&&v| v != 0).count(), 3);
+        assert_eq!(map.scale, 3);
+        assert_eq!(map.decorations.len(), 1);
+        let icon = &map.decorations[0];
+        assert_eq!(
+            (icon.sprite, icon.x, icon.y, icon.rot),
+            ("map/decorations/blue_marker", -128, 127, 4)
+        );
+        assert!(map.texture_dirty);
+        assert!(!map.dirty);
+        map.legacy17_update(MapUpdate::Icons(Vec::new()));
+        assert!(map.decorations.is_empty());
+        assert_eq!(map.colors[9 + 127 * 128], 9);
+        assert_eq!(map.scale, 3);
+    }
 
     #[test]
     fn every_target_decoration_type_has_its_sprite() {

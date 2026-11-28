@@ -73,6 +73,19 @@ reutilizado internamente. Antes de enviar uma ação, o adaptador a recodifica
 para os campos da 1.7. Os bytes do protocolo 47 não são enviados diretamente
 ao servidor 1.7.
 
+Os pacotes de apresentação 1.7 têm agora um caminho tipado próprio até o jogo:
+coleta, montar/desmontar, vínculos de coleira (inclusive entidade zero), sons
+nomeados, texto/editor de placas e atualizações de mapas. A escala, os pixels e
+os marcadores do mapa são preservados entre atualizações independentes. O
+cliente mantém até 256 mapas e 4.096 vínculos de montaria por sessão; remoção de
+entidades e troca de mundo liberam os vínculos. Ciclos de montaria são recusados.
+
+O cliente anuncia `MC|Brand` somente depois de Join Game, com o payload UTF-8
+histórico. A marca recebida é encaminhada aos diagnósticos. O editor de placas
+limita cada linha a 15 unidades UTF-16 e envia quatro strings simples com Y de
+dois bytes, sem passar pelo codificador de outra versão. Somente a frente da
+placa histórica é editável. Pacotes reconhecidos malformados encerram a conexão.
+
 O caminho usa o renderer, recursos preparados e parte da predição local já
 existentes. Portanto, não estabelece equivalência visual ou comportamental
 com o cliente original 1.7. O servidor remoto permanece responsável pela
@@ -96,9 +109,10 @@ abertura de mundos gerais continuam recusando essa seleção, incluindo `--world
 - Motor local completo da 1.7: registros próprios, regras de blocos e itens, receitas,
   criaturas, combate, redstone, geração de terreno, estruturas e persistência
   com validação histórica além do núcleo plano restrito.
-- Cobertura completa de pacotes e apresentação: sons, partículas, mapas,
-  placas, vínculos de entidades e certos metadados e tipos de menu continuam
-  sem paridade comprovada. Servidores com plugins podem exigir extensões ainda
+- Cobertura completa de pacotes e apresentação: as rotas de sons, mapas, placas
+  e vínculos já chegam ao jogo, mas ainda não estabelecem paridade visual em
+  Android. Partículas, certos metadados e tipos de menu continuam pendentes.
+  Servidores com plugins podem exigir extensões ainda
   não suportadas.
 - Renderização e controles testados em aparelho Android, desempenho e sessões
   longas. A compilação ARM64 não substitui esses testes.
@@ -115,6 +129,7 @@ cargo test -p horizon-protocol --locked --lib --test legacy18 \
 cargo test -p horizon-world --locked --lib nbt::tests
 cargo check -p horizon-client --bin horizon-client --no-default-features --locked
 cargo run -p horizon-client --example legacy17_local_probe --no-default-features --locked -- .local/session17-new-run
+cargo run -p horizon-client --example legacy17_presentation_probe --no-default-features --locked
 python3 tools/test_legacy17_server.py --version 1.7.2
 python3 tools/test_legacy17_server.py --version 1.7.10
 ```
