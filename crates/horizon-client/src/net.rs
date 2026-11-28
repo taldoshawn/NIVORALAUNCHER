@@ -56,6 +56,8 @@ pub enum Event {
     },
     Packet(Box<play::Clientbound>),
     LegacyPacket { id: i32, payload: Vec<u8> },
+    /// Validated native 1.7 presentation; never decoded as a protocol-47 frame.
+    Legacy17Presentation(horizon_protocol::legacy17::presentation::Packet),
     /// A packet that failed to decode (skipped, like vanilla's skippable packets).
     DecodeError(String),
     /// The server sent us back to configuration (`ClientboundStartConfigurationPacket`):
@@ -353,7 +355,18 @@ impl Session {
         if self.configuring.load(Ordering::Relaxed) {
             return;
         }
-        let bytes = if self.legacy {
+        let bytes = if let (Some(_), play::Serverbound::SignUpdate(p)) = (self.legacy17, &packet) {
+            if !p.front {
+                return;
+            }
+            match horizon_protocol::legacy17::actions::sign_update(p.pos, &p.lines) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    log::warn!("1.7 sign update not sent: {error}");
+                    return;
+                }
+            }
+        } else if self.legacy {
             let mut bridge = self.legacy_bridge.lock().unwrap();
             let encoded = bridge.encode(&packet).and_then(|bytes| {
                 bytes

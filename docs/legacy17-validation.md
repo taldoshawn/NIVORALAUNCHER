@@ -1,5 +1,33 @@
 # Validação do transporte nativo 1.7
 
+## Apresentação no cliente — continuação de 28 de novembro de 2026
+
+O `legacy17_presentation_probe` agora exercita a API pública `Session` com peers
+em memória para ambos os protocolos. Confere a ordem Login/Join/MC|Brand, a
+marca UTF-8 recebida, coleta, coleiras com entidade zero, som com pitch unsigned,
+mapas, texto/editor de placas e a resposta de edição em bytes nativos 1.7.
+Atualizações de verso e linhas longas são recusadas. Um frame de placa com byte
+extra deve gerar desconexão; ele não pode desaparecer no caminho de pacote
+desconhecido. Esse teste não abre um renderer.
+
+Passaram 245 testes de protocolo, incluindo nove de apresentação. O teste real
+do binário preservou escala, pixels e marcadores de mapas entre as três formas
+de atualização, inclusive remoção de marcadores. O teste de isolamento do motor
+local também passou. Os dois probes de sessão local (com ociosidade por 19
+segundos) e os oracles de transporte contra vanilla 1.7.2/1.7.10 foram repetidos
+com sucesso. Vínculos de montaria têm testes de substituição, troca de veículo,
+remoção, entidade zero, limite de armazenamento e ciclos.
+
+As rotas chegam a `Game`, mas isso não comprova a apresentação em aparelho
+Android. O gate de iluminação de edição continua pendente, assim como o motor
+local completo 1.7 e os clientes/motores 1.12.2/1.20.1. Essas versões não passam a
+ser anunciadas como concluídas por esta alteração.
+
+O self-check geral também foi executado nesta continuação. Continua reprovado
+na colisão Python, na formatação anterior, no MSRV de `horizon-core` e na
+dependência ALSA ausente; os testes direcionados acima não tornam a suíte
+completa aprovada.
+
 ## Retomada do motor local — 28 de novembro de 2026
 
 O menu principal agora encaminha **Criativo plano 1.7.2/1.7.10** ao servidor

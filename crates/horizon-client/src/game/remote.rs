@@ -428,6 +428,7 @@ pub(super) struct Remote {
     pub session: Session,
     /// Restricted native 1.7 preview, never inferred from a remote hostname.
     pub local_flat17: bool,
+    pub legacy17_mounts: horizon_protocol::legacy17::presentation::Mounts,
     pub brand: String,
     /// The server announced it runs mods' quiet commands.
     pub quiet_commands: bool,
@@ -1020,6 +1021,7 @@ impl Game<'_> {
             });
         self.remote = Some(Remote {
             local_flat17,
+            legacy17_mounts: Default::default(),
             session,
             brand: "unknown".into(),
             quiet_commands: false,
@@ -1862,7 +1864,16 @@ impl Game<'_> {
                 }
             };
             match event {
+                Event::Legacy17Presentation(packet) => {
+                    if let Err(error) = self.handle_legacy17_presentation(packet) {
+                        self.leave_server(Some(format!("1.7 presentation: {error}")))?;
+                        return Ok(());
+                    }
+                }
                 Event::LegacyPacket { id, payload } => {
+                    if matches!(id, 0x01 | 0x07) && let Some(r) = self.remote.as_mut() {
+                        r.legacy17_mounts.clear();
+                    }
                     if let Err(error) = self.handle_legacy_packet(id, &payload) {
                         let version = if self.options.legacy17.is_some() {
                             "1.7"
@@ -2793,6 +2804,12 @@ impl Game<'_> {
         self.turn_remote_projectile(id, rotation);
     }
     fn remove_entity(&mut self, id: i32) {
+        let mounts = self.remote.as_mut()
+            .map(|r| r.legacy17_mounts.remove(id))
+            .unwrap_or_default();
+        for (vehicle, passengers) in mounts {
+            self.remote_set_passengers(vehicle, &passengers);
+        }
         // Entity.setRemoved detaches every passenger, even when no empty
         // SetPassengers packet preceded the vehicle's removal. Otherwise
         // mobs and other players keep their passenger pose after it is gone.

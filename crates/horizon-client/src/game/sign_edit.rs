@@ -562,6 +562,9 @@ impl Game<'_> {
     }
     /// TextFieldHelper: `font.width(s) <= maxTextLineWidth`.
     fn sign_fits(&self, value: &str) -> bool {
+        if self.options.legacy17.is_some() && value.encode_utf16().count() > 15 {
+            return false;
+        }
         let Some(edit) = self.sign_edit.as_ref() else {
             return false;
         };

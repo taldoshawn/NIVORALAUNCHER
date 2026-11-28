@@ -77,8 +77,31 @@ pub(super) fn run(
                 continue;
             }
             Packet::Disconnect(reason) => return Ok(Reason::component(&reason, lang)),
-            Packet::Join { entity, .. } => bridge.lock().unwrap().entity = entity,
+            Packet::Join { entity, .. } => {
+                bridge.lock().unwrap().entity = entity;
+                // Sending a plugin message during Login races the 1.7 listener.
+                if let Some(w) = writer.lock().unwrap().as_mut() {
+                    w.send(
+                        &legacy17::actions::plugin_message("MC|Brand", b"Nivora")
+                            .map_err(|error| Reason::plain(error.to_string()))?,
+                    )
+                    .map_err(|error| Reason::plain(error.to_string()))?;
+                }
+            }
             _ => {}
+        }
+        if let Some(packet) = legacy17::presentation::Packet::decode(id, &payload)
+            .map_err(|error| Reason::plain(error.to_string()))?
+        {
+            if let legacy17::presentation::Packet::Plugin { channel, data } = &packet
+                && let Some(brand) = legacy17::presentation::server_brand(channel, data)
+                    .map_err(|error| Reason::plain(error.to_string()))?
+            {
+                let _ = send.send(Event::Brand(brand));
+            } else if send.send(Event::Legacy17Presentation(packet)).is_err() {
+                return Ok(Reason::plain("Game disconnected"));
+            }
+            continue;
         }
         for (id, payload) in incoming
             .translate(id, &payload)
