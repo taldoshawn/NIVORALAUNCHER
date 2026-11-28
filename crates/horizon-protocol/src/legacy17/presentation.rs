@@ -5,6 +5,68 @@
 //! reader (d0c110f204e24232e0a3db03c776f16d33692361). This is an original
 //! implementation; the live 1.7 server fixture checks the observed formats.
 use crate::{Error, Result, buf::Reader};
+use std::collections::HashMap;
+
+/// 1.7 has one rider per vehicle. Keep enough state to turn its incremental
+/// attach/detach notifications into complete passenger lists for the renderer.
+#[derive(Default)]
+pub struct Mounts {
+    vehicles: HashMap<i32, i32>,
+    riders: HashMap<i32, i32>,
+}
+
+impl Mounts {
+    pub fn attach(&mut self, entity: i32, vehicle: i32) -> Result<Vec<(i32, Vec<i32>)>> {
+        if entity < 0 || vehicle < -1 || entity == vehicle {
+            return Err(Error::new("invalid 1.7 mount relationship"));
+        }
+        let old = self.riders.get(&entity).copied();
+        if vehicle != -1
+            && !self.vehicles.contains_key(&vehicle)
+            && old.is_none()
+            && self.vehicles.len() >= 4096
+        {
+            return Err(Error::new("1.7 mount tracking budget exceeded"));
+        }
+        let mut parent = vehicle;
+        while let Some(&next) = self.riders.get(&parent) {
+            if next == entity {
+                return Err(Error::new("cyclic 1.7 mount relationship"));
+            }
+            parent = next;
+        }
+        let mut updates = Vec::new();
+        if let Some(old) = old.filter(|old| *old != vehicle) {
+            self.vehicles.remove(&old);
+            self.riders.remove(&entity);
+            updates.push((old, Vec::new()));
+        }
+        if vehicle != -1 {
+            if let Some(replaced) = self.vehicles.insert(vehicle, entity) {
+                self.riders.remove(&replaced);
+            }
+            self.riders.insert(entity, vehicle);
+            updates.push((vehicle, vec![entity]));
+        }
+        Ok(updates)
+    }
+    pub fn remove(&mut self, entity: i32) -> Vec<(i32, Vec<i32>)> {
+        let mut removed = Vec::new();
+        if let Some(vehicle) = self.riders.remove(&entity) {
+            self.vehicles.remove(&vehicle);
+            removed.push(vehicle);
+        }
+        if let Some(rider) = self.vehicles.remove(&entity) {
+            self.riders.remove(&rider);
+            removed.push(entity);
+        }
+        removed.into_iter().map(|v| (v, Vec::new())).collect()
+    }
+    pub fn clear(&mut self) {
+        self.vehicles.clear();
+        self.riders.clear();
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Packet {

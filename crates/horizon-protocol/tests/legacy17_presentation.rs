@@ -3,6 +3,51 @@ use horizon_protocol::legacy17::{
     presentation::{self, MapIcon, MapUpdate, Packet},
 };
 
+#[test]
+fn mount_updates_replace_riders_move_detach_and_release_destroyed_entities() {
+    let mut mounts = presentation::Mounts::default();
+    assert_eq!(mounts.attach(0, 258).unwrap(), vec![(258, vec![0])]);
+    assert_eq!(mounts.attach(42, 258).unwrap(), vec![(258, vec![42])]);
+    assert!(mounts.attach(0, -1).unwrap().is_empty());
+    assert_eq!(
+        mounts.attach(42, 259).unwrap(),
+        vec![(258, vec![]), (259, vec![42])]
+    );
+    assert!(mounts.attach(42, 42).is_err());
+    assert_eq!(mounts.remove(42), vec![(259, vec![])]);
+    assert!(mounts.attach(42, -1).unwrap().is_empty());
+    mounts.attach(12, 0).unwrap();
+    assert_eq!(mounts.remove(0), vec![(0, vec![])]);
+    mounts.attach(12, 13).unwrap();
+    mounts.clear();
+    assert!(mounts.attach(12, -1).unwrap().is_empty());
+}
+
+#[test]
+fn mount_tracking_limit_rejects_without_corrupting_existing_relationships() {
+    let mut mounts = presentation::Mounts::default();
+    for vehicle in 0..4096 {
+        mounts.attach(vehicle + 10000, vehicle).unwrap();
+    }
+    assert!(mounts.attach(9000, 9001).is_err());
+    assert_eq!(
+        mounts.attach(10000, 9001).unwrap(),
+        vec![(0, vec![]), (9001, vec![10000])]
+    );
+    assert_eq!(mounts.remove(10000), vec![(9001, vec![])]);
+    assert_eq!(mounts.attach(9000, 9001).unwrap(), vec![(9001, vec![9000])]);
+}
+
+#[test]
+fn cyclic_mount_update_is_rejected_without_detaching_existing_riders() {
+    let mut mounts = presentation::Mounts::default();
+    mounts.attach(1, 2).unwrap();
+    mounts.attach(2, 3).unwrap();
+    assert!(mounts.attach(3, 1).is_err());
+    assert_eq!(mounts.attach(1, -1).unwrap(), vec![(2, vec![])]);
+    assert_eq!(mounts.attach(2, -1).unwrap(), vec![(3, vec![])]);
+}
+
 fn collect() -> Vec<u8> {
     vec![0, 0, 1, 2, 0, 1, 0, 3]
 }
